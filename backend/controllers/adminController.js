@@ -492,6 +492,13 @@ const updateUserVerification = async (req, res) => {
     }
 
     user.isVerified = isVerified;
+    user.proctorVerificationStatus = isVerified ? "Verified" : "Pending";
+    user.proctorVerifiedAt = isVerified ? new Date() : null;
+
+    if (isVerified) {
+      user.proctorVerificationToken = null;
+      user.proctorVerificationExpire = null;
+    }
 
     await user.save();
 
@@ -506,6 +513,7 @@ const updateUserVerification = async (req, res) => {
         name: user.name,
         email: user.email,
         isVerified: user.isVerified,
+        proctorVerificationStatus: user.proctorVerificationStatus,
       },
     });
   } catch (error) {

@@ -17,6 +17,9 @@ import {
   CheckCircle2,
   X,
   ExternalLink,
+  Plus,
+  Upload,
+  Loader2,
 } from "lucide-react";
 
 import api from "../services/api";
@@ -166,6 +169,93 @@ function AdminProducts() {
   const [processingId, setProcessingId] = useState(null);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [creatingProduct, setCreatingProduct] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [newProduct, setNewProduct] = useState({
+    title: "",
+    description: "",
+    category: "Books",
+    condition: "Good",
+    listingType: "Sell",
+    price: "",
+    rentalPricePerDay: "",
+    rentalDeposit: "",
+    location: "DSCE Campus",
+    imageUrl: "",
+  });
+
+  const handleAddImageUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setUploadingImage(true);
+      setCreateError("");
+      const formData = new FormData();
+      formData.append("image", file);
+      const response = await api.post("/upload", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const uploadedUrl = response.data?.imageUrl || response.data?.url || "";
+      if (uploadedUrl) {
+        setNewProduct((prev) => ({ ...prev, imageUrl: uploadedUrl }));
+      }
+    } catch (err) {
+      setCreateError(err.response?.data?.message || "Image upload failed.");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleCreateProduct = async (event) => {
+    event.preventDefault();
+    setCreateError("");
+
+    if (!newProduct.title.trim() || !newProduct.description.trim() || newProduct.price === "") {
+      setCreateError("Title, description, and price are required.");
+      return;
+    }
+
+    try {
+      setCreatingProduct(true);
+      await api.post("/products", {
+        title: newProduct.title.trim(),
+        description: newProduct.description.trim(),
+        category: newProduct.category,
+        condition: newProduct.condition,
+        listingType: newProduct.listingType,
+        price: Number(newProduct.price),
+        rentalPricePerDay:
+          newProduct.listingType === "Rent" ? Number(newProduct.rentalPricePerDay || 0) : 0,
+        rentalDeposit:
+          newProduct.listingType === "Rent" ? Number(newProduct.rentalDeposit || 0) : 0,
+        location: newProduct.location.trim(),
+        images: newProduct.imageUrl.trim() ? [newProduct.imageUrl.trim()] : [],
+      });
+
+      setShowAddModal(false);
+      setNewProduct({
+        title: "",
+        description: "",
+        category: "Books",
+        condition: "Good",
+        listingType: "Sell",
+        price: "",
+        rentalPricePerDay: "",
+        rentalDeposit: "",
+        location: "DSCE Campus",
+        imageUrl: "",
+      });
+      await fetchProducts();
+    } catch (err) {
+      setCreateError(err.response?.data?.message || "Unable to create product.");
+    } finally {
+      setCreatingProduct(false);
+    }
+  };
 
   // ==========================================================
   // FETCH PRODUCTS
@@ -405,15 +495,29 @@ function AdminProducts() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={fetchProducts}
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-              Refresh
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateError("");
+                  setShowAddModal(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+              >
+                <Plus size={16} />
+                Add Product
+              </button>
+
+              <button
+                type="button"
+                onClick={fetchProducts}
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {/* =================================================
@@ -1258,6 +1362,221 @@ function AdminProducts() {
                 Delete Product
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================
+          ADD PRODUCT MODAL
+      ===================================================== */}
+
+      {showAddModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                  Add Product
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Publish a new listing directly from the Admin Portal.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateProduct} className="mt-5 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newProduct.title}
+                  onChange={(e) => setNewProduct((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="e.g. Engineering Mathematics Textbook"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                  Description
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={newProduct.description}
+                  onChange={(e) => setNewProduct((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="Condition details, edition, accessories included..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Category
+                  </label>
+                  <select
+                    value={newProduct.category}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, category: e.target.value }))}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {categories.filter((c) => c !== "All").map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Condition
+                  </label>
+                  <select
+                    value={newProduct.condition}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, condition: e.target.value }))}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {["New", "Like New", "Good", "Fair"].map((cond) => (
+                      <option key={cond} value={cond}>{cond}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Listing Type
+                  </label>
+                  <select
+                    value={newProduct.listingType}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, listingType: e.target.value }))}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {["Sell", "Rent", "Exchange"].map((type) => (
+                      <option key={type} value={type}>{type}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={newProduct.price}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, price: e.target.value }))}
+                    placeholder="500"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                    Pickup Location
+                  </label>
+                  <input
+                    type="text"
+                    value={newProduct.location}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, location: e.target.value }))}
+                    placeholder="DSCE Campus"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              {newProduct.listingType === "Rent" && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                      Rent Per Day (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={newProduct.rentalPricePerDay}
+                      onChange={(e) => setNewProduct((p) => ({ ...p, rentalPricePerDay: e.target.value }))}
+                      placeholder="50"
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                      Rental Deposit (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={newProduct.rentalDeposit}
+                      onChange={(e) => setNewProduct((p) => ({ ...p, rentalDeposit: e.target.value }))}
+                      placeholder="200"
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                  Product Image (Upload or URL)
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="url"
+                    value={newProduct.imageUrl}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, imageUrl: e.target.value }))}
+                    placeholder="https://... (optional)"
+                    className="h-11 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                  />
+                  <label className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    {uploadingImage ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                    {uploadingImage ? "Uploading..." : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAddImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {createError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                  {createError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingProduct || uploadingImage}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {creatingProduct ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                  {creatingProduct ? "Publishing..." : "Publish Product"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

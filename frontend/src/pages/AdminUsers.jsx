@@ -196,18 +196,18 @@ function AdminUsers() {
      VERIFICATION UPDATE
   ========================================================= */
 
-  const toggleVerification = async () => {
-    if (!selectedUser?._id) {
+  const toggleVerificationForUser = async (targetUser) => {
+    if (!targetUser?._id) {
       return;
     }
 
     try {
       setUpdating(true);
 
-      const newVerification = !selectedUser.isVerified;
+      const newVerification = !targetUser.isVerified;
 
       const response = await api.put(
-        `/admin/users/${selectedUser._id}/verification`,
+        `/admin/users/${targetUser._id}/verification`,
         {
           isVerified: newVerification,
         },
@@ -216,7 +216,9 @@ function AdminUsers() {
       const updatedUser = response.data?.user;
 
       if (updatedUser) {
-        setSelectedUser(updatedUser);
+        if (selectedUser?._id === updatedUser._id) {
+          setSelectedUser((prev) => ({ ...prev, ...updatedUser }));
+        }
 
         setUsers((previous) =>
           previous.map((user) =>
@@ -230,7 +232,7 @@ function AdminUsers() {
         );
       }
 
-      await loadUsers();
+      await loadUsers(true);
     } catch (error) {
       console.error("User Verification Error:", error);
 
@@ -241,6 +243,8 @@ function AdminUsers() {
       setUpdating(false);
     }
   };
+
+  const toggleVerification = () => toggleVerificationForUser(selectedUser);
 
   /* =========================================================
      FILTERED USERS
@@ -530,14 +534,32 @@ function AdminUsers() {
 
                   {/* ACTION */}
 
-                  <button
-                    type="button"
-                    onClick={() => openUserDetails(user)}
-                    className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Eye size={14} />
-                    View
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {String(user.role || "").toLowerCase() !== "admin" && (
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => toggleVerificationForUser(user)}
+                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                          user.isVerified
+                            ? "border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300"
+                            : "bg-emerald-600 text-white hover:bg-emerald-700"
+                        }`}
+                      >
+                        <ShieldCheck size={13} />
+                        {user.isVerified ? "Unverify" : "Verify"}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => openUserDetails(user)}
+                      className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <Eye size={14} />
+                      View
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
