@@ -92,39 +92,76 @@ function LocationPicker({
   ========================================================= */
 
   const reverseGeocode = async (lng, lat) => {
-    if (!mapboxgl.accessToken) {
-      throw new Error("Mapbox token is missing.");
+    if (mapboxgl.accessToken) {
+      const url =
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/` +
+        `${lng},${lat}.json` +
+        `?access_token=${encodeURIComponent(mapboxgl.accessToken)}` +
+        `&language=en` +
+        `&country=IN` +
+        `&limit=1`;
+
+      const response = await fetch(url);
+
+      if (!response.ok) {
+        throw new Error("Unable to find this location.");
+      }
+
+      const data = await response.json();
+
+      const feature = data.features?.[0];
+
+      if (!feature) {
+        throw new Error("No address found for this location.");
+      }
+
+      return {
+        address: feature.place_name || feature.text || "",
+        placeName: feature.text || feature.place_name || "",
+        lat,
+        lng,
+      };
     }
 
-    const url =
-      `https://api.mapbox.com/geocoding/v5/mapbox.places/` +
-      `${lng},${lat}.json` +
-      `?access_token=${encodeURIComponent(mapboxgl.accessToken)}` +
-      `&language=en` +
-      `&country=IN` +
-      `&limit=1`;
+    // Fallback to OpenStreetMap Nominatim when no Mapbox token is configured
+    try {
+      const url =
+        `https://nominatim.openstreetmap.org/reverse` +
+        `?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
 
-    const response = await fetch(url);
+      const response = await fetch(url, {
+        headers: { Accept: "application/json" },
+      });
 
-    if (!response.ok) {
-      throw new Error("Unable to find this location.");
+      if (response.ok) {
+        const data = await response.json();
+        const address = data.display_name || "";
+        const placeName =
+          data.name ||
+          data.address?.suburb ||
+          data.address?.city ||
+          data.address?.town ||
+          address;
+
+        if (address) {
+          return {
+            address,
+            placeName,
+            lat,
+            lng,
+          };
+        }
+      }
+    } catch (nominatimError) {
+      console.warn("Nominatim reverse geocode fallback failed:", nominatimError);
     }
 
-    const data = await response.json();
-
-    const feature = data.features?.[0];
-
-    if (!feature) {
-      throw new Error("No address found for this location.");
-    }
-
+    // Final fallback to coordinates so geolocation always succeeds
+    const fallbackAddress = `Current Location (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
     return {
-      address: feature.place_name || feature.text || "",
-
-      placeName: feature.text || feature.place_name || "",
-
+      address: fallbackAddress,
+      placeName: fallbackAddress,
       lat,
-
       lng,
     };
   };
@@ -197,12 +234,6 @@ function LocationPicker({
       return;
     }
 
-    if (!mapboxgl.accessToken) {
-      setError("Mapbox token is missing.");
-
-      return;
-    }
-
     clearTimeout(searchTimerRef.current);
 
     searchTimerRef.current = setTimeout(async () => {
@@ -212,25 +243,52 @@ function LocationPicker({
 
         const searchText = encodeURIComponent(query.trim());
 
-        const url =
-          `https://api.mapbox.com/geocoding/v5/mapbox.places/${searchText}.json` +
-          `?access_token=${encodeURIComponent(mapboxgl.accessToken)}` +
-          `&autocomplete=true` +
-          `&country=IN` +
-          `&language=en` +
-          `&limit=5`;
+        if (mapboxgl.accessToken) {
+          const url =
+            `https://api.mapbox.com/geocoding/v5/mapbox.places/${searchText}.json` +
+            `?access_token=${encodeURIComponent(mapboxgl.accessToken)}` +
+            `&autocomplete=true` +
+            `&country=IN` +
+            `&language=en` +
+            `&limit=5`;
 
-        const response = await fetch(url);
+          const response = await fetch(url);
 
-        if (!response.ok) {
-          throw new Error("Search failed.");
+          if (!response.ok) {
+            throw new Error("Search failed.");
+          }
+
+          const data = await response.json();
+
+          setSuggestions(Array.isArray(data.features) ? data.features : []);
+        } else {
+          const url =
+            `https://nominatim.openstreetmap.org/search` +
+            `?format=jsonv2&countrycodes=in&limit=5&q=${searchText}`;
+
+          const response = await fetch(url, {
+            headers: { Accept: "application/json" },
+          });
+
+          if (!response.ok) {
+            throw new Error("Search failed.");
+          }
+
+          const data = await response.json();
+
+          const normalizedFeatures = Array.isArray(data)
+            ? data.map((item) => ({
+                id: String(item.place_id),
+                text: item.name || item.display_name?.split(",")[0] || "",
+                place_name: item.display_name || "",
+                center: [Number(item.lon), Number(item.lat)],
+              }))
+            : [];
+
+          setSuggestions(normalizedFeatures);
         }
-
-        const data = await response.json();
-
-        setSuggestions(Array.isArray(data.features) ? data.features : []);
       } catch (searchError) {
-        console.error("Mapbox Search Error:", searchError);
+        console.error("Location Search Error:", searchError);
 
         setSuggestions([]);
       } finally {
@@ -577,18 +635,12 @@ function LocationPicker({
           MAP
       ===================================================== */}
 
-      {showMap && (
+      {showMap && mapboxgl.accessToken && (
         <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
           <div
             ref={mapContainerRef}
             className="h-[280px] w-full sm:h-[320px]"
           />
-
-          {!mapboxgl.accessToken && (
-            <div className="flex h-16 items-center px-4 text-xs font-semibold text-red-600 dark:text-red-400">
-              Mapbox token is missing. Add VITE_MAPBOX_TOKEN to frontend/.env.
-            </div>
-          )}
 
           {mapReady && (
             <div className="border-t border-slate-200 bg-white px-4 py-2.5 text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">

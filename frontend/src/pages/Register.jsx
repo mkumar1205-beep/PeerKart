@@ -14,6 +14,7 @@ import {
   MapPin,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   User,
   X,
 } from "lucide-react";
