@@ -19,6 +19,7 @@ const {
 
 const protect = require("../middleware/authMiddleware");
 const adminMiddleware = require("../middleware/adminMiddleware");
+const requireVerifiedUser = require("../middleware/verifiedMiddleware");
 
 const router = express.Router();
 
@@ -34,7 +35,7 @@ router.get("/", getProducts);
 // ============================================================
 
 // Create a new product
-router.post("/", protect, createProduct);
+router.post("/", protect, requireVerifiedUser, createProduct);
 
 // Get products created by logged-in seller
 router.get("/my/listings", protect, getMyProducts);

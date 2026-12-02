@@ -30,6 +30,12 @@ function Login() {
 
   const [error, setError] = useState("");
 
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpMessage, setOtpMessage] = useState("");
+
   const redirectPath = location.state?.from || "/profile";
 
   // =========================================================
@@ -139,6 +145,12 @@ function Login() {
     } catch (error) {
       console.error("Student Login Error:", error);
 
+      if (error.response?.data?.code === "EMAIL_NOT_VERIFIED") {
+        setNeedsOtp(true);
+        setOtpEmail(error.response?.data?.email || formData.email.trim());
+        setOtpMessage("");
+      }
+
       setError(
         error.response?.data?.message ||
           error.message ||
@@ -146,6 +158,57 @@ function Login() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (event) => {
+    event.preventDefault();
+    setError("");
+    setOtpMessage("");
+
+    if (!otp.trim()) {
+      setError("Please enter the 6-digit OTP.");
+      return;
+    }
+
+    try {
+      setOtpLoading(true);
+      const response = await api.post("/auth/verify-registration-otp", {
+        email: otpEmail,
+        otp: otp.trim(),
+      });
+
+      const token = response.data?.token;
+      const user = response.data?.user;
+
+      if (token && user) {
+        localStorage.setItem("peerkart_token", token);
+        localStorage.setItem("campusmart_token", token);
+        localStorage.setItem("peerkart_user", JSON.stringify(user));
+        localStorage.setItem("campusmart_user", JSON.stringify(user));
+        navigate(redirectPath, { replace: true });
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || "Invalid or expired OTP.");
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError("");
+    setOtpMessage("");
+
+    try {
+      setOtpLoading(true);
+      const response = await api.post("/auth/resend-registration-otp", {
+        email: otpEmail,
+      });
+      setOtpMessage(response.data?.message || "OTP resent to your email.");
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to resend OTP.");
+    } finally {
+      setOtpLoading(false);
     }
   };
 
@@ -212,6 +275,73 @@ function Login() {
 
             {/* FORM */}
 
+            {needsOtp ? (
+              <form onSubmit={handleVerifyOtp} className="mt-7 space-y-5">
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+                  Verify the 6-digit OTP sent to <strong>{otpEmail}</strong> to activate your login.
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="login-otp"
+                    className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+                  >
+                    6-Digit OTP
+                  </label>
+                  <input
+                    id="login-otp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-center text-lg font-bold tracking-[0.35em] text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+
+                {error && (
+                  <p className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                    {error}
+                  </p>
+                )}
+
+                {otpMessage && (
+                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    {otpMessage}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={otpLoading}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {otpLoading ? "Verifying..." : "Verify OTP & Sign In"}
+                </button>
+
+                <div className="flex items-center justify-between text-xs">
+                  <button
+                    type="button"
+                    disabled={otpLoading}
+                    onClick={handleResendOtp}
+                    className="font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400"
+                  >
+                    Resend OTP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedsOtp(false);
+                      setError("");
+                    }}
+                    className="font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              </form>
+            ) : (
             <form onSubmit={handleSubmit} className="mt-7 space-y-5">
               {/* EMAIL */}
 
@@ -317,6 +447,7 @@ function Login() {
                 }
               </button>
             </form>
+            )}
 
             {/* ADMIN LOGIN */}
 

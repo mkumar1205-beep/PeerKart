@@ -50,6 +50,10 @@ function Profile() {
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [proctorEmailInput, setProctorEmailInput] = useState("");
+  const [proctorSending, setProctorSending] = useState(false);
+  const [proctorMsg, setProctorMsg] = useState("");
+  const [proctorErr, setProctorErr] = useState("");
 
   // ==========================================================
   // FETCH CURRENT USER
@@ -365,6 +369,46 @@ function Profile() {
   // LOADING
   // ==========================================================
 
+  const handleResendProctor = async (event) => {
+    event.preventDefault();
+    setProctorMsg("");
+    setProctorErr("");
+
+    const targetEmail = (proctorEmailInput || user?.proctorEmail || "")
+      .trim()
+      .toLowerCase();
+
+    if (!targetEmail.endsWith("@dayanandasagar.edu")) {
+      setProctorErr("Proctor email must end with @dayanandasagar.edu.");
+      return;
+    }
+
+    try {
+      setProctorSending(true);
+      const response = await api.post("/auth/proctor-resend", {
+        proctorEmail: targetEmail,
+      });
+
+      const updatedUser = response.data?.user;
+      if (updatedUser) {
+        setUser(updatedUser);
+        localStorage.setItem("peerkart_user", JSON.stringify(updatedUser));
+        localStorage.setItem("campusmart_user", JSON.stringify(updatedUser));
+      }
+
+      setProctorMsg(
+        response.data?.message || `Verification email sent to ${targetEmail}.`,
+      );
+    } catch (err) {
+      setProctorErr(
+        err.response?.data?.message ||
+          "Unable to send proctor verification email.",
+      );
+    } finally {
+      setProctorSending(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#f7f9fc] dark:bg-[#070d18]">
@@ -464,6 +508,55 @@ function Profile() {
             </div>
           </div>
         </div>
+
+        {/* ==================================================
+            PROCTOR HOLD BANNER
+        ================================================== */}
+
+        {!isAdminProfile && (!user.isVerified || user.proctorVerificationStatus !== "Verified") && (
+          <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-500/25 dark:bg-amber-500/10">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <p className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
+                  {user.proctorVerificationStatus === "Rejected"
+                    ? "Account On Hold — Proctor Verification Rejected"
+                    : "Account On Hold — Pending Proctor Confirmation"}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-amber-800/90 dark:text-amber-300/90">
+                  You can browse PeerKart, but buying, renting, exchanging, and listing items are disabled until your proctor ({user.proctorEmail || "not set"}) confirms your account.
+                </p>
+              </div>
+
+              <form onSubmit={handleResendProctor} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <input
+                  type="email"
+                  value={proctorEmailInput || user.proctorEmail || ""}
+                  onChange={(e) => setProctorEmailInput(e.target.value)}
+                  placeholder="proctor@dayanandasagar.edu"
+                  className="h-10 rounded-xl border border-amber-300 bg-white px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 dark:border-amber-500/30 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="submit"
+                  disabled={proctorSending}
+                  className="h-10 shrink-0 rounded-xl bg-amber-600 px-4 text-xs font-bold text-white transition hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {proctorSending ? "Sending..." : "Send / Resend Proctor Email"}
+                </button>
+              </form>
+            </div>
+
+            {proctorMsg && (
+              <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                {proctorMsg}
+              </p>
+            )}
+            {proctorErr && (
+              <p className="mt-2 text-xs font-semibold text-red-700 dark:text-red-300">
+                {proctorErr}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* ==================================================
             HERO

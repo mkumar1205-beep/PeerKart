@@ -29,10 +29,18 @@ function Register() {
     name: "",
     email: "",
     password: "",
-    college: "",
+    college: "Dayananda Sagar College of Engineering",
     studentId: "",
     location: "",
+    proctorEmail: "",
   });
+
+  const [isFirstYear, setIsFirstYear] = useState(false);
+
+  const [step, setStep] = useState("register");
+  const [registeredEmail, setRegisteredEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [resendingOtp, setResendingOtp] = useState(false);
 
   const [locationCoordinates, setLocationCoordinates] = useState(null);
 
@@ -140,6 +148,32 @@ function Register() {
       return;
     }
 
+    const normalizedEmail = formData.email.trim().toLowerCase();
+    if (!isFirstYear && !normalizedEmail.endsWith("@dsce.edu.in")) {
+      setError(
+        "Please use your college email ending with @dsce.edu.in, or check the First-Year Student option.",
+      );
+      return;
+    }
+
+    const normalizedProctorEmail = formData.proctorEmail.trim().toLowerCase();
+    if (!normalizedProctorEmail) {
+      setError("Please enter your proctor's official email.");
+      return;
+    }
+
+    if (!normalizedProctorEmail.endsWith("@dayanandasagar.edu")) {
+      setError(
+        "Proctor email must end with @dayanandasagar.edu.",
+      );
+      return;
+    }
+
+    if (normalizedProctorEmail === normalizedEmail) {
+      setError("Proctor email cannot be the same as your own email.");
+      return;
+    }
+
     if (!formData.studentId.trim()) {
       setError("Please enter your student ID.");
       return;
@@ -164,16 +198,18 @@ function Register() {
       setLoading(true);
 
       /* =====================================================
-         REGISTER
+         REGISTER & SEND OTP
       ====================================================== */
 
       const response = await api.post("/auth/register", {
         name: formData.name.trim(),
-        email: formData.email.trim(),
+        email: normalizedEmail,
         password: formData.password,
         college: formData.college.trim(),
         studentId: formData.studentId.trim(),
         location: formData.location.trim(),
+        isFirstYear,
+        proctorEmail: normalizedProctorEmail,
 
         locationCoordinates:
           locationCoordinates ?
@@ -184,13 +220,51 @@ function Register() {
           : null,
       });
 
-      const token = response.data?.token || response.data?.accessToken;
+      if (response.data?.requiresOtpVerification) {
+        setRegisteredEmail(response.data?.email || normalizedEmail);
+        setStep("otp");
+        setSuccess(
+          response.data?.message ||
+            "A 6-digit verification OTP has been sent to your email.",
+        );
+        return;
+      }
+    } catch (error) {
+      console.error("Register Error:", error);
 
-      let user = response.data?.user || response.data?.data?.user;
+      setError(
+        error.response?.data?.message || "Unable to create your account.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      /* =====================================================
-         TOKEN RECEIVED
-      ====================================================== */
+  /* =========================================================
+     VERIFY OTP
+  ========================================================= */
+
+  const handleVerifyOtp = async (event) => {
+    event.preventDefault();
+
+    setError("");
+    setSuccess("");
+
+    if (!otp.trim()) {
+      setError("Please enter the 6-digit OTP sent to your email.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const response = await api.post("/auth/verify-registration-otp", {
+        email: registeredEmail,
+        otp: otp.trim(),
+      });
+
+      const token = response.data?.token;
+      let user = response.data?.user;
 
       if (token) {
         localStorage.setItem("peerkart_token", token);
@@ -201,87 +275,57 @@ function Register() {
           localStorage.setItem("campusmart_user", JSON.stringify(user));
         }
 
-        /* ===================================================
-           PROFILE IMAGE + LOCATION SYNC
-        ==================================================== */
-
-        try {
-          const imageData = new FormData();
-
-          if (profileImage) {
+        if (profileImage) {
+          try {
+            const imageData = new FormData();
             imageData.append("profileImage", profileImage);
+            const profileResponse = await api.put("/auth/profile", imageData, {
+              headers: { "Content-Type": "multipart/form-data" },
+            });
+            user = profileResponse.data?.user || user;
+            if (user) {
+              localStorage.setItem("peerkart_user", JSON.stringify(user));
+              localStorage.setItem("campusmart_user", JSON.stringify(user));
+            }
+          } catch (profileError) {
+            console.error("Profile Image Sync Error:", profileError);
           }
-
-          imageData.append("name", formData.name.trim());
-
-          imageData.append("studentId", formData.studentId.trim());
-
-          imageData.append("college", formData.college.trim());
-
-          imageData.append("location", formData.location.trim());
-
-          if (locationCoordinates) {
-            imageData.append(
-              "locationCoordinates",
-              JSON.stringify({
-                lat: Number(locationCoordinates.lat),
-                lng: Number(locationCoordinates.lng),
-              }),
-            );
-          }
-
-          const profileResponse = await api.put("/auth/profile", imageData, {
-            headers: {
-              "Content-Type": "multipart/form-data",
-            },
-          });
-
-          user = profileResponse.data?.user || user;
-
-          if (user) {
-            localStorage.setItem("peerkart_user", JSON.stringify(user));
-            localStorage.setItem("campusmart_user", JSON.stringify(user));
-          }
-        } catch (profileError) {
-          /*
-           * Account was successfully created.
-           * Profile/image sync failure should not
-           * cancel the registration.
-           */
-
-          console.error("Profile Sync Error:", profileError);
         }
 
-        setSuccess("Account created successfully. Redirecting...");
+        setSuccess(
+          response.data?.message ||
+            "Email verified! A confirmation email has been sent to your proctor.",
+        );
 
         setTimeout(() => {
-          navigate("/profile", {
-            replace: true,
-          });
-        }, 900);
-
+          navigate("/profile", { replace: true });
+        }, 1400);
         return;
       }
-
-      /* =====================================================
-         NO TOKEN
-      ====================================================== */
-
-      setSuccess("Account created successfully. Redirecting to sign in...");
-
-      setTimeout(() => {
-        navigate("/login", {
-          replace: true,
-        });
-      }, 1200);
-    } catch (error) {
-      console.error("Register Error:", error);
-
-      setError(
-        error.response?.data?.message || "Unable to create your account.",
-      );
+    } catch (err) {
+      console.error("Verify Registration OTP Error:", err);
+      setError(err.response?.data?.message || "Invalid or expired OTP.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError("");
+    setSuccess("");
+
+    try {
+      setResendingOtp(true);
+      const response = await api.post("/auth/resend-registration-otp", {
+        email: registeredEmail,
+      });
+      setSuccess(
+        response.data?.message || "A new OTP has been sent to your email.",
+      );
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to resend OTP.");
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -327,18 +371,101 @@ function Register() {
 
           <div className="text-center">
             <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
-              Join PeerKart
+              {step === "otp" ? "Email Verification" : "Join PeerKart"}
             </p>
 
             <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-950 dark:text-white">
-              Create your account
+              {step === "otp" ? "Verify your email" : "Create your account"}
             </h1>
 
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Set up your student profile in a few steps.
+              {step === "otp"
+                ? `Enter the 6-digit OTP sent to ${registeredEmail}`
+                : "Set up your student profile in a few steps."}
             </p>
           </div>
 
+          {step === "otp" ? (
+            <form onSubmit={handleVerifyOtp} className="mt-7 space-y-5">
+              <div>
+                <label
+                  htmlFor="otp"
+                  className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+                >
+                  6-Digit Verification OTP
+                </label>
+
+                <input
+                  id="otp"
+                  name="otp"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otp}
+                  onChange={(e) => {
+                    setOtp(e.target.value);
+                    if (error) setError("");
+                  }}
+                  placeholder="Enter 6-digit OTP"
+                  className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-center text-lg font-bold tracking-[0.35em] text-slate-800 outline-none transition placeholder:text-sm placeholder:tracking-normal placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-500 dark:focus:ring-blue-950/40"
+                />
+              </div>
+
+              {error && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {success && (
+                <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+                  <CheckCircle2 size={17} className="mt-0.5 shrink-0" />
+                  <span>{success}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:-translate-y-0.5 hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 dark:shadow-blue-950/40"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 size={17} className="animate-spin" />
+                    Verifying OTP...
+                  </>
+                ) : (
+                  <>
+                    Verify Email &amp; Continue
+                    <ArrowRight size={17} />
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  disabled={resendingOtp}
+                  onClick={handleResendOtp}
+                  className="font-bold text-blue-600 transition hover:text-blue-700 disabled:opacity-60 dark:text-blue-400"
+                >
+                  {resendingOtp ? "Sending..." : "Resend OTP"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep("register");
+                    setError("");
+                    setSuccess("");
+                  }}
+                  className="font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                >
+                  Back to registration
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="mt-7 space-y-5">
             {/* =================================================
                 PROFILE IMAGE
@@ -464,15 +591,38 @@ function Register() {
             </div>
 
             {/* =================================================
-                EMAIL
+                FIRST-YEAR TOGGLE & EMAIL
             ================================================== */}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-700 dark:bg-slate-800/70">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={isFirstYear}
+                  onChange={(e) => {
+                    setIsFirstYear(e.target.checked);
+                    if (error) setError("");
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <div>
+                  <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">
+                    I am a First-Year Student
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                    Check this if you have not received your official{" "}
+                    <code className="font-semibold">@dsce.edu.in</code> email yet. You can register with any personal email.
+                  </span>
+                </div>
+              </label>
+            </div>
 
             <div>
               <label
                 htmlFor="email"
                 className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300"
               >
-                Email address
+                {isFirstYear ? "Personal Email address" : "College Email address (@dsce.edu.in)"}
               </label>
 
               <div className="relative">
@@ -488,10 +638,44 @@ function Register() {
                   autoComplete="email"
                   value={formData.email}
                   onChange={handleChange}
-                  placeholder="you@example.com"
+                  placeholder={isFirstYear ? "you@gmail.com" : "you@dsce.edu.in"}
                   className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-11 pr-4 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-500 dark:focus:ring-blue-950/40"
                 />
               </div>
+            </div>
+
+            {/* =================================================
+                PROCTOR EMAIL
+            ================================================== */}
+
+            <div>
+              <label
+                htmlFor="proctorEmail"
+                className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300"
+              >
+                Proctor Email (@dayanandasagar.edu)
+              </label>
+
+              <div className="relative">
+                <Mail
+                  size={17}
+                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+
+                <input
+                  id="proctorEmail"
+                  name="proctorEmail"
+                  type="email"
+                  value={formData.proctorEmail}
+                  onChange={handleChange}
+                  placeholder="proctor@dayanandasagar.edu"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-11 pr-4 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-500 dark:focus:ring-blue-950/40"
+                />
+              </div>
+
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Your proctor will receive a verification email. Until they confirm, you can browse PeerKart, but buying and listing will be on hold.
+              </p>
             </div>
 
             {/* =================================================
@@ -667,6 +851,7 @@ function Register() {
               }
             </button>
           </form>
+          )}
 
           {/* LOGIN LINK */}
 

@@ -16,6 +16,7 @@ const {
 
 const protect = require("../middleware/authMiddleware");
 const adminMiddleware = require("../middleware/adminMiddleware");
+const requireVerifiedUser = require("../middleware/verifiedMiddleware");
 
 const router = express.Router();
 
@@ -23,7 +24,7 @@ const router = express.Router();
 // BUYER ROUTES
 // ============================================================
 
-router.post("/", protect, createOrder);
+router.post("/", protect, requireVerifiedUser, createOrder);
 
 router.get("/my", protect, getMyOrders);
 

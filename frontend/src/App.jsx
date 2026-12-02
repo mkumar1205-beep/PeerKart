@@ -20,6 +20,7 @@ import Checkout from "./pages/Checkout";
 import Wishlist from "./pages/Wishlist";
 import Notifications from "./pages/Notifications";
 import ForgotPassword from "./pages/ForgotPassword";
+import ProctorVerify from "./pages/ProctorVerify";
 import MyListings from "./pages/MyListings";
 import MyOrders from "./pages/MyOrders";
 import OrderDetails from "./pages/OrderDetails";
@@ -108,6 +109,7 @@ function App() {
           <Route path="/ai-exchange-matcher" element={<AIExchangeMatcher />} />
 
           <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/proctor-verify" element={<ProctorVerify />} />
 
           {/* ==================================================
               ADMIN ROUTES

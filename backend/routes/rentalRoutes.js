@@ -13,11 +13,12 @@ const {
 } = require("../controllers/rentalController");
 
 const protect = require("../middleware/authMiddleware");
+const requireVerifiedUser = require("../middleware/verifiedMiddleware");
 
 const router = express.Router();
 
 // Create rental request
-router.post("/", protect, createRental);
+router.post("/", protect, requireVerifiedUser, createRental);
 
 // Renter's rentals
 router.get("/my", protect, getMyRentals);

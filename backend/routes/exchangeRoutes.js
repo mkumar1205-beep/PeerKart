@@ -14,6 +14,7 @@ const {
 } = require("../controllers/exchangeController");
 
 const protect = require("../middleware/authMiddleware");
+const requireVerifiedUser = require("../middleware/verifiedMiddleware");
 
 const router = express.Router();
 
@@ -21,7 +22,7 @@ const router = express.Router();
 router.get("/my-products", protect, getMyExchangeProducts);
 
 // Create exchange offer
-router.post("/", protect, createExchangeOffer);
+router.post("/", protect, requireVerifiedUser, createExchangeOffer);
 
 // Buyer offers
 router.get("/my", protect, getMyExchangeOffers);

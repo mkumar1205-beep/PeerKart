@@ -35,12 +35,12 @@ const createOrder = async (req, res) => {
     // ===============================
     // PAYMENT METHOD
     // ===============================
-    const selectedPaymentMethod = paymentMethod || "Cash on Pickup";
+    const selectedPaymentMethod = "Cash on Pickup";
 
-    if (!["Cash on Pickup", "Online"].includes(selectedPaymentMethod)) {
+    if (paymentMethod && paymentMethod !== "Cash on Pickup") {
       return res.status(400).json({
         success: false,
-        message: "Invalid payment method.",
+        message: "Only Cash on Pickup is currently supported.",
       });
     }
 

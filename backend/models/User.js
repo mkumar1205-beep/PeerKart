@@ -60,6 +60,54 @@ const userSchema = new mongoose.Schema(
       default: false,
     },
 
+    isFirstYear: {
+      type: Boolean,
+      default: false,
+    },
+
+    isEmailVerified: {
+      type: Boolean,
+      default: false,
+    },
+
+    emailOtpToken: {
+      type: String,
+      default: null,
+    },
+
+    emailOtpExpire: {
+      type: Date,
+      default: null,
+    },
+
+    proctorEmail: {
+      type: String,
+      default: "",
+      lowercase: true,
+      trim: true,
+    },
+
+    proctorVerificationStatus: {
+      type: String,
+      enum: ["Pending", "Verified", "Rejected"],
+      default: "Pending",
+    },
+
+    proctorVerificationToken: {
+      type: String,
+      default: null,
+    },
+
+    proctorVerificationExpire: {
+      type: Date,
+      default: null,
+    },
+
+    proctorVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+
     isActive: {
       type: Boolean,
       default: true,

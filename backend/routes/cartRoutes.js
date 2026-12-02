@@ -9,12 +9,13 @@ const {
 } = require("../controllers/cartController");
 
 const protect = require("../middleware/authMiddleware");
+const requireVerifiedUser = require("../middleware/verifiedMiddleware");
 
 const router = express.Router();
 
 router.get("/", protect, getCart);
 
-router.post("/", protect, addToCart);
+router.post("/", protect, requireVerifiedUser, addToCart);
 
 router.put("/item/:productId", protect, updateCartItem);
 

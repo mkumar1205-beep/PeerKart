@@ -108,7 +108,7 @@ const orderSchema = new mongoose.Schema(
     paymentMethod: {
       type: String,
 
-      enum: ["Cash on Pickup", "Online"],
+      enum: ["Cash on Pickup"],
 
       default: "Cash on Pickup",
     },

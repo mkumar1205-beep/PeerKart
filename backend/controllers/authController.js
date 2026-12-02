@@ -4,7 +4,94 @@ const jwt = require("jsonwebtoken");
 
 const User = require("../models/User");
 const sendEmail = require("../utils/sendEmail");
+const createNotification = require("../utils/createNotification");
 const cloudinary = require("../config/cloudinary");
+
+// ============================================================
+// EMAIL & USER HELPERS
+// ============================================================
+
+const isCollegeEmail = (email) =>
+  String(email || "").toLowerCase().trim().endsWith("@dsce.edu.in");
+
+const isProctorEmail = (email) =>
+  String(email || "").toLowerCase().trim().endsWith("@dayanandasagar.edu");
+
+const hashToken = (value) =>
+  crypto.createHash("sha256").update(String(value)).digest("hex");
+
+const formatAuthUser = (user) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  studentId: user.studentId,
+  college: user.college,
+  location: user.location || "",
+  locationCoordinates: user.locationCoordinates || null,
+  profileImage: user.profileImage || "",
+  role: user.role,
+  isFirstYear: Boolean(user.isFirstYear),
+  isEmailVerified: Boolean(user.isEmailVerified),
+  proctorEmail: user.proctorEmail || "",
+  proctorVerificationStatus: user.proctorVerificationStatus || "Pending",
+  isVerified: Boolean(user.isVerified),
+  isActive: user.isActive,
+  createdAt: user.createdAt,
+  updatedAt: user.updatedAt,
+});
+
+const sendRegistrationOtpEmail = async (email, name, otp) => {
+  await sendEmail({
+    to: email,
+    subject: "PeerKart Registration — Verify Your Email",
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px;">
+        <h2 style="color: #1d4ed8;">PeerKart Email Verification</h2>
+        <p>Hi ${name},</p>
+        <p>Use the following One-Time Password (OTP) to verify your email address and complete registration:</p>
+        <div style="margin: 24px 0; padding: 16px; background: #f1f5f9; border-radius: 10px; text-align: center;">
+          <span style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #0f172a;">${otp}</span>
+        </div>
+        <p>This OTP is valid for <strong>10 minutes</strong>.</p>
+        <p style="color: #64748b; font-size: 13px;">If you did not register on PeerKart, you can safely ignore this email.</p>
+      </div>
+    `,
+  });
+};
+
+const sendProctorVerificationEmail = async (user, rawToken) => {
+  const frontendBaseUrl = (
+    process.env.FRONTEND_URL || "http://localhost:5173"
+  ).replace(/\/+$/, "");
+  const verifyUrl = `${frontendBaseUrl}/proctor-verify?token=${encodeURIComponent(rawToken)}`;
+
+  await sendEmail({
+    to: user.proctorEmail,
+    subject: `PeerKart Student Verification Request — ${user.name} (${user.studentId})`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <h2 style="color: #1d4ed8;">PeerKart Proctor Verification Request</h2>
+        <p>Hello,</p>
+        <p>A student has listed you as their proctor on <strong>PeerKart</strong> and requested account verification:</p>
+        <div style="margin: 16px 0; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <p style="margin: 4px 0;"><strong>Name:</strong> ${user.name}</p>
+          <p style="margin: 4px 0;"><strong>Student ID / USN:</strong> ${user.studentId}</p>
+          <p style="margin: 4px 0;"><strong>Email:</strong> ${user.email}</p>
+          <p style="margin: 4px 0;"><strong>First-Year Student:</strong> ${user.isFirstYear ? "Yes (personal email)" : "No (@dsce.edu.in)"}</p>
+          <p style="margin: 4px 0;"><strong>College:</strong> ${user.college}</p>
+        </div>
+        <p>Please review the student's details and confirm or reject their authenticity using the link below:</p>
+        <p style="margin: 22px 0;">
+          <a href="${verifyUrl}" style="display: inline-block; padding: 12px 22px; background: #2563eb; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold;">
+            Review &amp; Verify Student
+          </a>
+        </p>
+        <p style="color: #64748b; font-size: 13px;">Or copy this link into your browser: <br/>${verifyUrl}</p>
+        <p style="color: #64748b; font-size: 13px;">This verification link expires in 72 hours.</p>
+      </div>
+    `,
+  });
+};
 
 // ============================================================
 // JWT HELPER
@@ -67,13 +154,15 @@ const registerUser = async (req, res) => {
       college,
       location,
       locationCoordinates,
+      isFirstYear,
+      proctorEmail,
     } = req.body || {};
 
     // Required fields
-    if (!name || !email || !studentId || !password) {
+    if (!name || !email || !studentId || !password || !proctorEmail) {
       return res.status(400).json({
         success: false,
-        message: "Please fill all required fields.",
+        message: "Please fill all required fields including your proctor's email.",
       });
     }
 
@@ -87,15 +176,16 @@ const registerUser = async (req, res) => {
 
     // Clean values
     const cleanName = String(name).trim();
-
     const normalizedEmail = String(email).toLowerCase().trim();
-
+    const normalizedProctorEmail = String(proctorEmail).toLowerCase().trim();
     const normalizedStudentId = String(studentId).trim();
+    const firstYearFlag =
+      isFirstYear === true || String(isFirstYear).toLowerCase() === "true";
 
     const cleanCollege =
       college !== undefined ?
         String(college).trim()
-      : "Narula Institute of Technology";
+      : "Dayananda Sagar College of Engineering";
 
     const cleanLocation = location !== undefined ? String(location).trim() : "";
 
@@ -103,6 +193,29 @@ const registerUser = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Name must contain at least 2 characters.",
+      });
+    }
+
+    if (!firstYearFlag && !isCollegeEmail(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Please use your college-issued email ending with @dsce.edu.in, or select First-Year Student if you do not have one yet.",
+      });
+    }
+
+    if (!isProctorEmail(normalizedProctorEmail)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Proctor email must be an official college email ending with @dayanandasagar.edu.",
+      });
+    }
+
+    if (normalizedProctorEmail === normalizedEmail) {
+      return res.status(400).json({
+        success: false,
+        message: "Proctor email cannot be the same as your own email.",
       });
     }
 
@@ -114,7 +227,7 @@ const registerUser = async (req, res) => {
       parseLocationCoordinates(locationCoordinates);
 
     // ========================================================
-    // CHECK EMAIL
+    // CHECK EMAIL & STUDENT ID
     // ========================================================
 
     const existingEmail = await User.findOne({
@@ -128,10 +241,6 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // ========================================================
-    // CHECK STUDENT ID
-    // ========================================================
-
     const existingStudentId = await User.findOne({
       studentId: normalizedStudentId,
     });
@@ -144,13 +253,15 @@ const registerUser = async (req, res) => {
     }
 
     // ========================================================
-    // HASH PASSWORD
+    // HASH PASSWORD & GENERATE OTP
     // ========================================================
 
     const hashedPassword = await bcrypt.hash(password, 12);
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const hashedOtp = hashToken(otp);
 
     // ========================================================
-    // CREATE USER
+    // CREATE USER (UNVERIFIED UNTIL OTP + PROCTOR)
     // ========================================================
 
     const user = await User.create({
@@ -158,51 +269,37 @@ const registerUser = async (req, res) => {
       email: normalizedEmail,
       studentId: normalizedStudentId,
       password: hashedPassword,
-
-      college: cleanCollege || "Narula Institute of Technology",
-
+      college: cleanCollege || "Dayananda Sagar College of Engineering",
       location: cleanLocation,
-
       locationCoordinates: parsedLocationCoordinates,
-
       profileImage: "",
+      isFirstYear: firstYearFlag,
+      isEmailVerified: false,
+      emailOtpToken: hashedOtp,
+      emailOtpExpire: new Date(Date.now() + 10 * 60 * 1000),
+      proctorEmail: normalizedProctorEmail,
+      proctorVerificationStatus: "Pending",
+      isVerified: false,
     });
 
-    // ========================================================
-    // JWT
-    // ========================================================
+    try {
+      await sendRegistrationOtpEmail(user.email, user.name, otp);
+    } catch (emailError) {
+      console.error("Registration OTP Email Error:", emailError);
+      await User.deleteOne({ _id: user._id });
 
-    const token = generateToken(user._id);
-
-    // ========================================================
-    // RESPONSE
-    // ========================================================
+      return res.status(500).json({
+        success: false,
+        message: "Unable to send verification OTP email. Please try again.",
+      });
+    }
 
     return res.status(201).json({
       success: true,
-      message: "Registration successful.",
-
-      token,
-
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        studentId: user.studentId,
-        college: user.college,
-        location: user.location || "",
-
-        locationCoordinates: user.locationCoordinates || null,
-
-        profileImage: user.profileImage || "",
-
-        role: user.role,
-        isVerified: user.isVerified,
-        isActive: user.isActive,
-
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
+      requiresOtpVerification: true,
+      email: user.email,
+      message:
+        "Registration started. Please enter the 6-digit OTP sent to your email.",
     });
   } catch (error) {
     console.error("Register Error:", error);
@@ -284,6 +381,19 @@ const loginUser = async (req, res) => {
     }
 
     // ========================================================
+    // EMAIL OTP VERIFICATION CHECK
+    // ========================================================
+
+    if (user.isEmailVerified === false) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        email: user.email,
+        message: "Please verify your email with the OTP before logging in.",
+      });
+    }
+
+    // ========================================================
     // GENERATE TOKEN
     // ========================================================
 
@@ -299,25 +409,7 @@ const loginUser = async (req, res) => {
 
       token,
 
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        studentId: user.studentId,
-        college: user.college,
-        location: user.location || "",
-
-        locationCoordinates: user.locationCoordinates || null,
-
-        profileImage: user.profileImage || "",
-
-        role: user.role,
-        isVerified: user.isVerified,
-        isActive: user.isActive,
-
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
+      user: formatAuthUser(user),
     });
   } catch (error) {
     console.error("Login Error:", error);
@@ -1214,11 +1306,325 @@ const updateProfile = async (req, res) => {
 };
 
 // ============================================================
+// VERIFY REGISTRATION OTP
+// ============================================================
+
+const verifyRegistrationOtp = async (req, res) => {
+  try {
+    const { email, otp } = req.body || {};
+
+    if (!email || !otp) {
+      return res.status(400).json({
+        success: false,
+        message: "Email and OTP are required.",
+      });
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const hashedOtp = hashToken(String(otp).trim());
+
+    const user = await User.findOne({
+      email: normalizedEmail,
+      emailOtpToken: hashedOtp,
+      emailOtpExpire: { $gt: new Date() },
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired OTP.",
+      });
+    }
+
+    user.isEmailVerified = true;
+    user.emailOtpToken = null;
+    user.emailOtpExpire = null;
+
+    let proctorEmailSent = false;
+
+    if (user.proctorEmail && user.proctorVerificationStatus !== "Verified") {
+      const rawProctorToken = crypto.randomBytes(32).toString("hex");
+      user.proctorVerificationToken = hashToken(rawProctorToken);
+      user.proctorVerificationExpire = new Date(
+        Date.now() + 72 * 60 * 60 * 1000,
+      );
+      user.proctorVerificationStatus = "Pending";
+
+      await user.save();
+
+      try {
+        await sendProctorVerificationEmail(user, rawProctorToken);
+        proctorEmailSent = true;
+      } catch (proctorEmailError) {
+        console.error("Proctor Verification Email Error:", proctorEmailError);
+      }
+    } else {
+      await user.save();
+    }
+
+    const token = generateToken(user._id);
+
+    return res.status(200).json({
+      success: true,
+      proctorEmailSent,
+      message: proctorEmailSent
+        ? "Email verified! A verification request has been sent to your proctor. Your account is on hold for buying and listing until your proctor confirms."
+        : "Email verified! Your account is on hold pending proctor confirmation.",
+      token,
+      user: formatAuthUser(user),
+    });
+  } catch (error) {
+    console.error("Verify Registration OTP Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to verify registration OTP.",
+    });
+  }
+};
+
+// ============================================================
+// RESEND REGISTRATION OTP
+// ============================================================
+
+const resendRegistrationOtp = async (req, res) => {
+  try {
+    const { email } = req.body || {};
+
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is required.",
+      });
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "No account found with this email.",
+      });
+    }
+
+    if (user.isEmailVerified) {
+      return res.status(400).json({
+        success: false,
+        message: "This email is already verified.",
+      });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    user.emailOtpToken = hashToken(otp);
+    user.emailOtpExpire = new Date(Date.now() + 10 * 60 * 1000);
+    await user.save();
+
+    await sendRegistrationOtpEmail(user.email, user.name, otp);
+
+    return res.status(200).json({
+      success: true,
+      message: "A new verification OTP has been sent to your email.",
+    });
+  } catch (error) {
+    console.error("Resend Registration OTP Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to resend verification OTP.",
+    });
+  }
+};
+
+// ============================================================
+// PROCTOR VERIFICATION DETAILS (PUBLIC TOKEN LOOKUP)
+// ============================================================
+
+const getProctorVerificationDetails = async (req, res) => {
+  try {
+    const { token } = req.params;
+
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: "Verification token is required.",
+      });
+    }
+
+    const user = await User.findOne({
+      proctorVerificationToken: hashToken(token),
+      proctorVerificationExpire: { $gt: new Date() },
+    }).select(
+      "name email studentId college isFirstYear proctorEmail proctorVerificationStatus createdAt",
+    );
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "This proctor verification link is invalid or has expired.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      student: user,
+    });
+  } catch (error) {
+    console.error("Get Proctor Verification Details Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load student verification details.",
+    });
+  }
+};
+
+// ============================================================
+// PROCTOR VERIFICATION DECISION (APPROVE / REJECT)
+// ============================================================
+
+const submitProctorVerification = async (req, res) => {
+  try {
+    const { token, action } = req.body || {};
+
+    if (!token || !["approve", "reject"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid token and action (approve or reject) are required.",
+      });
+    }
+
+    const user = await User.findOne({
+      proctorVerificationToken: hashToken(token),
+      proctorVerificationExpire: { $gt: new Date() },
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "This proctor verification link is invalid or has expired.",
+      });
+    }
+
+    const approved = action === "approve";
+    user.proctorVerificationStatus = approved ? "Verified" : "Rejected";
+    user.isVerified = approved;
+    user.proctorVerifiedAt = approved ? new Date() : null;
+    user.proctorVerificationToken = null;
+    user.proctorVerificationExpire = null;
+
+    await user.save();
+
+    try {
+      await createNotification({
+        user: user._id,
+        type: "security",
+        title: approved ? "Account verified by proctor" : "Proctor verification rejected",
+        message: approved
+          ? "Your proctor has confirmed your account. You can now buy, sell, rent, and exchange on PeerKart."
+          : "Your proctor declined the verification request. Update your proctor email in your profile if needed.",
+        link: "/profile",
+      });
+    } catch (notifError) {
+      console.error("Proctor Verification Notification Error:", notifError);
+    }
+
+    return res.status(200).json({
+      success: true,
+      status: user.proctorVerificationStatus,
+      message: approved
+        ? `${user.name} (${user.studentId}) has been verified successfully.`
+        : `Verification request for ${user.name} (${user.studentId}) has been rejected.`,
+    });
+  } catch (error) {
+    console.error("Submit Proctor Verification Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to process proctor verification.",
+    });
+  }
+};
+
+// ============================================================
+// UPDATE / RESEND PROCTOR VERIFICATION (LOGGED-IN STUDENT)
+// ============================================================
+
+const resendProctorVerification = async (req, res) => {
+  try {
+    const { proctorEmail } = req.body || {};
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (user.isVerified && user.proctorVerificationStatus === "Verified") {
+      return res.status(400).json({
+        success: false,
+        message: "Your account is already verified by your proctor.",
+      });
+    }
+
+    const targetProctorEmail = (proctorEmail || user.proctorEmail || "")
+      .toLowerCase()
+      .trim();
+
+    if (!isProctorEmail(targetProctorEmail)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Proctor email must be an official college email ending with @dayanandasagar.edu.",
+      });
+    }
+
+    if (targetProctorEmail === user.email) {
+      return res.status(400).json({
+        success: false,
+        message: "Proctor email cannot be the same as your own email.",
+      });
+    }
+
+    const rawProctorToken = crypto.randomBytes(32).toString("hex");
+    user.proctorEmail = targetProctorEmail;
+    user.proctorVerificationStatus = "Pending";
+    user.proctorVerificationToken = hashToken(rawProctorToken);
+    user.proctorVerificationExpire = new Date(
+      Date.now() + 72 * 60 * 60 * 1000,
+    );
+
+    await user.save();
+    await sendProctorVerificationEmail(user, rawProctorToken);
+
+    return res.status(200).json({
+      success: true,
+      message: `Verification email sent to ${user.proctorEmail}.`,
+      user: formatAuthUser(user),
+    });
+  } catch (error) {
+    console.error("Resend Proctor Verification Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to send proctor verification email.",
+    });
+  }
+};
+
+// ============================================================
 // EXPORTS
 // ============================================================
 
 module.exports = {
   registerUser,
+  verifyRegistrationOtp,
+  resendRegistrationOtp,
+  getProctorVerificationDetails,
+  submitProctorVerification,
+  resendProctorVerification,
   loginUser,
   adminLoginUser,
   getMe,

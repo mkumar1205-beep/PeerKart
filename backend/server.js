@@ -19,7 +19,6 @@ const wishlistRoutes = require("./routes/wishlistRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 const exchangeRoutes = require("./routes/exchangeRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
-const paymentRoutes = require("./routes/paymentRoutes");
 const reportRoutes = require("./routes/reportRoutes");
 const rentalRoutes = require("./routes/rentalRoutes");
 const reviewRoutes = require("./routes/reviewRoutes");
@@ -159,9 +158,6 @@ app.use("/api/notifications", notificationRoutes);
 
 // Chat
 app.use("/api/chat", chatRoutes);
-
-// Payments
-app.use("/api/payments", paymentRoutes);
 
 // Exchange
 app.use("/api/exchange", exchangeRoutes);

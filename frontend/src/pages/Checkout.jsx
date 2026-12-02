@@ -15,33 +15,6 @@ import api from "../services/api";
 import LocationPicker from "../components/LocationPicker";
 
 /* =========================================================
-   LOAD RAZORPAY CHECKOUT
-========================================================= */
-
-const loadRazorpayScript = () => {
-  return new Promise((resolve) => {
-    const scriptUrl = "https://checkout.razorpay.com/v1/checkout.js";
-
-    const existingScript = document.querySelector(`script[src="${scriptUrl}"]`);
-
-    if (existingScript) {
-      resolve(true);
-      return;
-    }
-
-    const script = document.createElement("script");
-
-    script.src = scriptUrl;
-    script.async = true;
-
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-
-    document.body.appendChild(script);
-  });
-};
-
-/* =========================================================
    CHECKOUT
 ========================================================= */
 
@@ -274,186 +247,6 @@ const Checkout = () => {
   };
 
   /* =========================================================
-     ONLINE PAYMENT
-  ========================================================= */
-
-  const handleOnlinePayment = async () => {
-    const scriptLoaded = await loadRazorpayScript();
-
-    if (!scriptLoaded) {
-      throw new Error("Razorpay Checkout could not be loaded.");
-    }
-
-    /* =====================================================
-         STEP 1 — CREATE CAMPUSMART ORDER
-      ===================================================== */
-
-    const orderResponse = await api.post("/orders", {
-      pickupLocation: pickupLocation.trim(),
-
-      pickupCoordinates,
-
-      paymentMethod: "Online",
-
-      notes: notes.trim(),
-    });
-
-    const campusMartOrder = orderResponse.data?.order;
-
-    const campusMartOrderId = campusMartOrder?._id;
-
-    if (!campusMartOrderId) {
-      throw new Error("PeerKart order ID was not returned.");
-    }
-
-    /* =====================================================
-         STEP 2 — CREATE RAZORPAY ORDER
-      ===================================================== */
-
-    const paymentOrderResponse = await api.post("/payments/create-order", {
-      orderId: campusMartOrderId,
-    });
-
-    const paymentData = paymentOrderResponse.data;
-
-    if (!paymentData?.success || !paymentData?.orderId) {
-      throw new Error(
-        paymentData?.message || "Unable to create Razorpay order.",
-      );
-    }
-
-    /* =====================================================
-         STEP 3 — USER DATA
-      ===================================================== */
-
-    let userData = {};
-
-    try {
-      userData = JSON.parse(
-        localStorage.getItem("peerkart_user") ||
-        localStorage.getItem("campusmart_user") ||
-        "{}",
-      );
-    } catch {
-      userData = {};
-    }
-
-    /* =====================================================
-         STEP 4 — RAZORPAY OPTIONS
-      ===================================================== */
-
-    const options = {
-      key: paymentData.keyId,
-
-      amount: paymentData.amount,
-
-      currency: paymentData.currency || "INR",
-
-      name: "PeerKart",
-
-      description: `PeerKart Order ${campusMartOrder?.orderNumber || ""}`,
-
-      order_id: paymentData.orderId,
-
-      prefill: {
-        name: userData?.name || "",
-
-        email: userData?.email || "",
-
-        contact: userData?.phone || userData?.phoneNumber || "",
-      },
-
-      notes: {
-        peerkart_order_id: String(campusMartOrderId),
-        campusmart_order_id: String(campusMartOrderId),
-      },
-
-      theme: {
-        color: "#2563eb",
-      },
-
-      modal: {
-        escape: true,
-
-        ondismiss: () => {
-          setPlacingOrder(false);
-
-          setPaymentError(
-            "Payment window was closed. Your order is still pending. You can retry the payment.",
-          );
-        },
-      },
-
-      /* ===================================================
-           PAYMENT SUCCESS
-        =================================================== */
-
-      handler: async (razorpayResponse) => {
-        try {
-          setPaymentError("");
-
-          const verifyResponse = await api.post("/payments/verify", {
-            campusMartOrderId,
-
-            razorpay_order_id: razorpayResponse.razorpay_order_id,
-
-            razorpay_payment_id: razorpayResponse.razorpay_payment_id,
-
-            razorpay_signature: razorpayResponse.razorpay_signature,
-          });
-
-          if (!verifyResponse.data?.success) {
-            throw new Error(
-              verifyResponse.data?.message || "Payment verification failed.",
-            );
-          }
-
-          const paidOrderId =
-            verifyResponse.data?.order?._id || campusMartOrderId;
-
-          navigate(`/orders/${paidOrderId}`, {
-            replace: true,
-          });
-        } catch (verificationError) {
-          console.error("Payment Verification Error:", verificationError);
-
-          setPlacingOrder(false);
-
-          setPaymentError(
-            verificationError.response?.data?.message ||
-              verificationError.message ||
-              "Payment verification failed.",
-          );
-        }
-      },
-    };
-
-    /* =====================================================
-         STEP 5 — OPEN RAZORPAY
-      ===================================================== */
-
-    if (typeof window.Razorpay !== "function") {
-      throw new Error(
-        "Razorpay is not available. Please refresh the page and try again.",
-      );
-    }
-
-    const razorpay = new window.Razorpay(options);
-
-    razorpay.on("payment.failed", (response) => {
-      console.error("Razorpay Payment Failed:", response);
-
-      setPlacingOrder(false);
-
-      setPaymentError(
-        response?.error?.description || "Payment failed. Please try again.",
-      );
-    });
-
-    razorpay.open();
-  };
-
-  /* =========================================================
      PLACE ORDER
   ========================================================= */
 
@@ -482,11 +275,7 @@ const Checkout = () => {
     try {
       setPlacingOrder(true);
 
-      if (paymentMethod === "Cash on Pickup") {
-        await handleCashOrder();
-      } else {
-        await handleOnlinePayment();
-      }
+      await handleCashOrder();
     } catch (err) {
       console.error("Checkout Error:", err);
 
@@ -698,40 +487,6 @@ const Checkout = () => {
                     </p>
                   </div>
                 </label>
-
-                {/* ONLINE */}
-
-                <label
-                  className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 transition ${
-                    paymentMethod === "Online" ?
-                      "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-500/10"
-                    : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    value="Online"
-                    checked={paymentMethod === "Online"}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                  />
-
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                        Online Payment
-                      </p>
-
-                      <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
-                        Razorpay
-                      </span>
-                    </div>
-
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Secure payment through Razorpay.
-                    </p>
-                  </div>
-                </label>
               </div>
             </section>
 
@@ -865,23 +620,6 @@ const Checkout = () => {
               </span>
             </div>
 
-            {/* ONLINE INFO */}
-
-            {paymentMethod === "Online" && (
-              <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-500/20 dark:bg-blue-500/10">
-                <div className="flex gap-2">
-                  <CreditCard
-                    size={16}
-                    className="mt-0.5 shrink-0 text-blue-600 dark:text-blue-400"
-                  />
-
-                  <p className="text-xs leading-5 font-semibold text-blue-700 dark:text-blue-300">
-                    Razorpay Test Mode will open for this payment.
-                  </p>
-                </div>
-              </div>
-            )}
-
             {/* BUTTON */}
 
             <button
@@ -892,22 +630,11 @@ const Checkout = () => {
               {placingOrder ?
                 <>
                   <Loader2 size={18} className="animate-spin" />
-
-                  {paymentMethod === "Online" ?
-                    "Opening Payment..."
-                  : "Placing Order..."}
+                  Placing Order...
                 </>
               : <>
-                  {paymentMethod === "Online" ?
-                    <>
-                      <CreditCard size={18} />
-                      Pay ₹{totalAmount.toLocaleString("en-IN")}
-                    </>
-                  : <>
-                      <CheckCircle2 size={18} />
-                      Place Order
-                    </>
-                  }
+                  <CheckCircle2 size={18} />
+                  Place Order
                 </>
               }
             </button>

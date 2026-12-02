@@ -2,6 +2,11 @@ const express = require("express");
 
 const {
   registerUser,
+  verifyRegistrationOtp,
+  resendRegistrationOtp,
+  getProctorVerificationDetails,
+  submitProctorVerification,
+  resendProctorVerification,
   loginUser,
   adminLoginUser,
   getMe,
@@ -18,7 +23,14 @@ const router = express.Router();
 
 // Student authentication
 router.post("/register", registerUser);
+router.post("/verify-registration-otp", verifyRegistrationOtp);
+router.post("/resend-registration-otp", resendRegistrationOtp);
 router.post("/login", loginUser);
+
+// Proctor verification
+router.get("/proctor-verify/:token", getProctorVerificationDetails);
+router.post("/proctor-verify", submitProctorVerification);
+router.post("/proctor-resend", protect, resendProctorVerification);
 
 // Admin authentication
 router.post("/admin-login", adminLoginUser);
